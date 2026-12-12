@@ -1,0 +1,13 @@
+[package]
+name = "input"
+version = "0.1.0"
+
+[lib]
+
+# For a library these are the oldest versions it works with. The app that
+# uses the library decides which versions are built.
+[dependencies]
+sdl = "3.4"
+
+[build]
+cpp-standard = "c++20"
