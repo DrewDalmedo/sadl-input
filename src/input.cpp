@@ -666,6 +666,29 @@ const char *System::prompt(Action action, Device device) const
     return "?";
 }
 
+const char *System::move_prompt() const
+{
+    switch (device_) {
+    case Device::KeyboardMouse: {
+        // The four letters this layout prints where WASD sits on a US keyboard.
+        char *buf = prompt_buf_[prompt_next_];
+        prompt_next_ = (prompt_next_ + 1) % 4;
+        int n = 0;
+        for (SDL_Scancode sc : {SDL_SCANCODE_W, SDL_SCANCODE_A, SDL_SCANCODE_S, SDL_SCANCODE_D}) {
+            const char *name = SDL_GetKeyName(SDL_GetKeyFromScancode(sc, SDL_KMOD_NONE, false));
+            if (name != nullptr && name[0] != '\0' && name[1] == '\0' && n < 60) {
+                buf[n++] = name[0];
+            }
+        }
+        buf[n] = '\0';
+        return n == 4 ? buf : "WASD";
+    }
+    case Device::Gamepad: return "Left stick";
+    case Device::Touch: return "Drag";
+    }
+    return "?";
+}
+
 void System::rumble(float low, float high, int ms)
 {
     if (pad_ == nullptr || device_ != Device::Gamepad) {

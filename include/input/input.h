@@ -168,6 +168,9 @@ public:
     const char *prompt(Action action) const;
     const char *prompt(Action action, Device device) const;
 
+    // How to move on the active device: "WASD", "Left stick", "Drag".
+    const char *move_prompt() const;
+
     // Which aim mode applies on the active device right now.
     AimMode aim_mode() const;
 
