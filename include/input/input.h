@@ -180,6 +180,23 @@ public:
     // Rumble on the active gamepad, if there is one. Strength 0 to 1.
     void rumble(float low, float high, int ms);
 
+    // Rebinding by capture. After begin_capture, the next key, mouse button,
+    // gamepad button or trigger pressed is bound to `action` in `slot` on its
+    // own device, and that press does nothing else: it is not a press of any
+    // action. Escape cancels instead of binding. Touch cannot be rebound.
+    // Slots past Bindings::slots are clamped; a mouse button has one slot.
+    void begin_capture(Action action, int slot = 0);
+    void cancel_capture();
+    bool capturing() const { return capture_action_ >= 0; }
+    // How the last capture ended, for the game to show.
+    struct Capture {
+        bool done = false;      // a capture has ended since begin_capture
+        bool cancelled = false; // Escape, cancel_capture, or the device went away
+        Action action = Action::Dash;
+        Device device = Device::KeyboardMouse;
+    };
+    const Capture &last_capture() const { return capture_; }
+
 private:
     void open_gamepad(SDL_JoystickID id);
     void close_gamepad(SDL_JoystickID id);
@@ -225,6 +242,16 @@ private:
     float repeat_timer_[action_count]{};
     float aim_rest_ = 1e9f;   // seconds the manual-aim stick has been at rest
     Vec last_pad_aim_{};
+    void finish_capture(Device device);
+    void bind_pad(PadInput input);
+
+    int capture_action_ = -1;
+    int capture_slot_ = 0;
+    Capture capture_{};
+    // Actions whose inputs were down when a capture took a press: they stay
+    // quiet until those inputs are let go, so the capturing press never acts.
+    std::uint16_t swallow_ = 0;
+    std::uint8_t swallow_click_ = 0; // a mouse button whose release is not a click
     mutable char prompt_buf_[4][64]{};
     mutable int prompt_next_ = 0;
 };

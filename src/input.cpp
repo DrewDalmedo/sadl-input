@@ -232,6 +232,44 @@ int System::touch_finger_slot(SDL_FingerID id) const
     return -1;
 }
 
+void System::begin_capture(Action action, int slot)
+{
+    capture_action_ = static_cast<int>(action);
+    capture_slot_ = slot < 0 ? 0 : (slot >= Bindings::slots ? Bindings::slots - 1 : slot);
+    capture_ = {};
+    capture_.action = action;
+}
+
+void System::cancel_capture()
+{
+    if (capturing()) {
+        capture_.cancelled = true;
+        finish_capture(device_);
+    }
+}
+
+void System::finish_capture(Device device)
+{
+    capture_.done = true;
+    capture_.device = device;
+    capture_action_ = -1;
+    // Whatever is down now (the press that was just bound included) stays
+    // quiet until it is let go.
+    swallow_ |= held_mask();
+}
+
+void System::bind_pad(PadInput input)
+{
+    PadInput *pads = bindings.pad[capture_action_];
+    for (int i = 0; i < Bindings::slots; ++i) {
+        if (pads[i].kind == input.kind && pads[i].code == input.code) {
+            pads[i] = {};
+        }
+    }
+    pads[capture_slot_] = input;
+    finish_capture(Device::Gamepad);
+}
+
 void System::handle_event(const SDL_Event &e)
 {
     switch (e.type) {
@@ -243,6 +281,21 @@ void System::handle_event(const SDL_Event &e)
             break;
         }
         switch_to(Device::KeyboardMouse);
+        if (capturing()) {
+            if (e.key.scancode == SDL_SCANCODE_ESCAPE) {
+                capture_.cancelled = true;
+            } else if (e.key.scancode < SDL_SCANCODE_COUNT) {
+                SDL_Scancode *keys = bindings.keys[capture_action_];
+                for (int i = 0; i < Bindings::slots; ++i) {
+                    if (keys[i] == e.key.scancode) {
+                        keys[i] = SDL_SCANCODE_UNKNOWN;
+                    }
+                }
+                keys[capture_slot_] = e.key.scancode;
+            }
+            finish_capture(Device::KeyboardMouse);
+            break;
+        }
         if (e.key.scancode == SDL_SCANCODE_TAB) {
             // Tab and Shift+Tab move through menus.
             event_pressed_ |= (e.key.mod & SDL_KMOD_SHIFT) ? bit(Action::Up) : bit(Action::Down);
@@ -289,6 +342,12 @@ void System::handle_event(const SDL_Event &e)
         mouse_ = {e.button.x, e.button.y};
         mouse_known_ = true;
         mouse_buttons_ |= SDL_BUTTON_MASK(e.button.button);
+        if (capturing()) {
+            bindings.mouse[capture_action_] = e.button.button;
+            swallow_click_ = e.button.button;
+            finish_capture(Device::KeyboardMouse);
+            break;
+        }
         for (int a = 0; a < action_count; ++a) {
             if (bindings.mouse[a] != 0 && bindings.mouse[a] == e.button.button) {
                 event_pressed_ |= static_cast<std::uint16_t>(1u << a);
@@ -300,7 +359,9 @@ void System::handle_event(const SDL_Event &e)
             break;
         }
         mouse_buttons_ &= ~SDL_BUTTON_MASK(e.button.button);
-        if (e.button.button == SDL_BUTTON_LEFT) {
+        if (e.button.button == swallow_click_) {
+            swallow_click_ = 0;
+        } else if (e.button.button == SDL_BUTTON_LEFT) {
             pointer_clicked_ = true;
             click_pos_ = {e.button.x, e.button.y};
         }
@@ -315,6 +376,10 @@ void System::handle_event(const SDL_Event &e)
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
         if (pad_ != nullptr && e.gbutton.which == pad_id_) {
             switch_to(Device::Gamepad);
+            if (capturing()) {
+                bind_pad({PadInput::Kind::Button, e.gbutton.button});
+                break;
+            }
             for (int a = 0; a < action_count; ++a) {
                 for (const PadInput &p : bindings.pad[a]) {
                     if (p.kind == PadInput::Kind::Button && p.code == e.gbutton.button) {
@@ -331,6 +396,9 @@ void System::handle_event(const SDL_Event &e)
                                  e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
             if (v > (trigger ? trigger_threshold : settings.move_stick.dead_zone + 0.15f)) {
                 switch_to(Device::Gamepad);
+                if (trigger && capturing()) {
+                    bind_pad({PadInput::Kind::Trigger, e.gaxis.axis});
+                }
             }
         }
         break;
@@ -384,7 +452,9 @@ void System::handle_event(const SDL_Event &e)
         if (slot >= 0) {
             Finger &f = fingers_[slot];
             const Vec p{e.tfinger.x, e.tfinger.y};
-            const bool tap = e.type == SDL_EVENT_FINGER_UP &&
+            // The pause and dash buttons are buttons, never menu taps.
+            const bool on_button = f.role == Finger::Role::Pause || f.role == Finger::Role::Dash;
+            const bool tap = e.type == SDL_EVENT_FINGER_UP && !on_button &&
                              dist(p, f.start) <= tap_slop_dp * view_.px_per_dp &&
                              e.tfinger.timestamp - f.down_ns <= tap_max_ns;
             if (tap) {
@@ -580,7 +650,9 @@ Frame System::poll(float dt)
     }
 
     // Buttons.
-    const std::uint16_t held = held_mask();
+    std::uint16_t held = held_mask();
+    swallow_ &= held;
+    held = static_cast<std::uint16_t>(held & ~swallow_);
     f.held = held;
     f.pressed = static_cast<std::uint16_t>((held & ~prev_held_) | event_pressed_);
     f.released = static_cast<std::uint16_t>(prev_held_ & ~held);

@@ -27,6 +27,9 @@ What it covers:
 - Auto or manual aim per device; a manual-aim stick at rest hands aiming back to auto.
 - Buttons (dash, pause, confirm, back, four menu directions with repeat),
   rebindable per device type. Keys are bound by scancode.
+- Rebinding by capture: `begin_capture(action, slot)` binds the next key,
+  mouse button, gamepad button or trigger, on whichever device it comes
+  from. That press does nothing else, and Escape cancels.
 - The last device used is the active one: prompts (`System::prompt`), the
   mouse cursor and the touch controls follow it. Gamepad prompts come from
   `SDL_GetGamepadButtonLabel`, so a PlayStation pad shows Cross and Circle.
